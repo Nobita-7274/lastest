@@ -1,0 +1,46 @@
+# pointcloud_to_laserscan parameters
+# Converts 3D point cloud from FAST_LIO to 2D LaserScan for Nav2
+
+pointcloud_to_laserscan:
+  ros__parameters:
+    use_sim_time: false
+    
+    # Target frame for the output LaserScan
+    # Transform point cloud to base_link frame
+    target_frame: "base_link"
+    
+    # Transform tolerance in seconds
+    transform_tolerance: 0.1
+    
+    # Height range for point cloud filtering (meters)
+    # Points outside this range will be ignored
+    # Configured for detecting obstacles at robot's operating height
+    min_height: 0.05     # 调低防漏检测
+    max_height: 1.5      # Ignore points above 1.5m (ceiling, etc.)
+    
+    # Angular range for the output LaserScan (radians)
+    # Full 360 degree scan
+    angle_min: -3.14159265359     # -180 degrees
+    angle_max: 3.14159265359      # +180 degrees
+    angle_increment: 0.0087266    # ~0.5 degrees (720 beams for 360 deg)
+    
+    # Scan time and range
+    scan_time: 0.1                # 10 Hz scan rate
+    
+    # Range limits (meters)
+    range_min: 0.1                # Minimum detection range
+    range_max: 100.0              # Maximum detection range (Livox Mid-360 spec)
+    
+    # Use infinity for invalid points
+    use_inf: true
+    
+    # Concurrency level for parallel processing
+    # 0 = auto-detect based on CPU cores
+    concurrency_level: 0
+    
+    # QoS settings - match ros_gz_bridge publisher
+    qos_overrides:
+      /cloud_in:
+        subscription:
+          reliability: reliable
+          durability: volatile

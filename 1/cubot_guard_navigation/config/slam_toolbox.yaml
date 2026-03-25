@@ -1,0 +1,95 @@
+# =============================================================================
+# SLAM Toolbox 在线异步建图参数
+# =============================================================================
+# 模式: online_async (在线异步建图)
+#   - 边导航边建图, 实时生成 2D 占据栅格地图
+#   - 发布 /map 话题 (nav2 global_costmap 的 static_layer 会自动订阅)
+#   - 发布 map → odom TF 变换 (替代 pose_to_tf_node)
+#
+# 数据流:
+#   FAST-LIO (3D SLAM)
+#     ├─ /cloud_registered_body → pointcloud_to_laserscan → /scan
+#     └─ /Odometry → odom_relay_node → odom → base_link TF
+#   slam_toolbox (2D SLAM)
+#     ├─ 输入: /scan + odom→base_link TF
+#     ├─ 输出: /map (OccupancyGrid)
+#     └─ 输出: map → odom TF
+#
+# 保存地图:
+#   ros2 run nav2_map_server map_saver_cli -f <地图名>
+#   或在 RViz 的 SlamToolbox 面板中点击 "Save Map"
+# =============================================================================
+
+slam_toolbox:
+  ros__parameters:
+    # -------------------- 求解器配置 --------------------
+    # Ceres Solver: Google 开源非线性最小二乘求解器, 用于扫描匹配优化
+    solver_plugin: solver_plugins::CeresSolver
+    ceres_linear_solver: SPARSE_NORMAL_CHOLESKY   # 稀疏 Cholesky 分解, 适合大规模稀疏问题
+    ceres_preconditioner: SCHUR_JACOBI             # Schur 补预处理器
+    ceres_trust_strategy: LEVENBERG_MARQUARDT      # LM 信赖域策略
+    ceres_dogleg_type: TRADITIONAL_DOGLEG
+    ceres_loss_function: None                      # 不使用鲁棒损失函数
+
+    # -------------------- ROS 坐标系与话题 --------------------
+    odom_frame: odom              # 里程计坐标系 (由 odom_relay_node 发布)
+    map_frame: map                # 地图坐标系
+    base_frame: base_link         # 机器人底盘坐标系
+    scan_topic: /scan             # 2D 激光扫描话题 (由 pointcloud_to_laserscan 发布)
+    use_sim_time: false
+
+    # -------------------- 运行模式 --------------------
+    # mapping = 建图模式, localization = 定位模式 (加载已有地图后重定位)
+    mode: mapping
+
+    # -------------------- 性能调节 --------------------
+    debug_logging: false
+    throttle_scans: 1             # 每 N 帧扫描处理一次 (1 = 不跳帧)
+    transform_publish_period: 0.02  # map→odom TF 发布周期 (s), 50Hz
+    map_update_interval: 2.0      # 地图更新间隔 (s), 每 2s 发布一次新地图
+    resolution: 0.05              # 地图分辨率 (m/cell), 与 costmap 保持一致
+    max_laser_range: 4.5          # 最大激光使用范围 (m), 与 costmap obstacle_layer 一致
+    minimum_time_interval: 0.2    # 两次扫描之间的最小时间间隔 (s)
+    transform_timeout: 0.2        # TF 查询超时 (s)
+    tf_buffer_duration: 30.0      # TF 缓冲区长度 (s)
+    stack_size_to_use: 40000000   # 线程栈大小 (bytes), 约 40MB
+    enable_interactive_mode: true # 允许在 RViz 中交互式编辑地图
+
+    # -------------------- 扫描匹配参数 --------------------
+    use_scan_matching: true       # 启用扫描匹配 (核心功能)
+    use_scan_barycenter: true     # 使用扫描重心作为节点位置
+    minimum_travel_distance: 0.3  # 最小移动距离才添加新节点 (m)
+    minimum_travel_heading: 0.3   # 最小转向角才添加新节点 (rad), 约 17 度
+    scan_buffer_size: 10          # 扫描缓冲区大小 (用于局部匹配)
+    scan_buffer_maximum_scan_distance: 4.5  # 缓冲区内扫描的最大距离 (m)
+    link_match_minimum_response_fine: 0.1   # 精匹配最低响应阈值
+    link_scan_maximum_distance: 1.5         # 链接扫描的最大距离 (m)
+
+    # -------------------- 回环检测参数 --------------------
+    do_loop_closing: true                   # 启用回环检测 (消除累积漂移)
+    loop_search_maximum_distance: 3.0       # 回环搜索最大距离 (m)
+    loop_match_minimum_chain_size: 10       # 最小回环链长度
+    loop_match_maximum_variance_coarse: 3.0 # 粗匹配最大方差
+    loop_match_minimum_response_coarse: 0.35  # 粗匹配最低响应
+    loop_match_minimum_response_fine: 0.45    # 精匹配最低响应
+
+    # -------------------- 相关搜索空间 (扫描匹配用) --------------------
+    # 控制扫描匹配时的搜索窗口大小和精度
+    correlation_search_space_dimension: 0.5       # 搜索空间大小 (m)
+    correlation_search_space_resolution: 0.01     # 搜索空间分辨率 (m)
+    correlation_search_space_smear_deviation: 0.1 # 搜索空间模糊偏差
+
+    # -------------------- 回环搜索空间 --------------------
+    loop_search_space_dimension: 8.0              # 回环搜索空间大小 (m)
+    loop_search_space_resolution: 0.05            # 回环搜索分辨率 (m)
+    loop_search_space_smear_deviation: 0.03       # 回环搜索模糊偏差
+
+    # -------------------- 扫描匹配器惩罚 --------------------
+    distance_variance_penalty: 0.5        # 距离方差惩罚
+    angle_variance_penalty: 1.0           # 角度方差惩罚
+    fine_search_angle_offset: 0.00349     # 精搜索角度偏移 (rad), 约 0.2 度
+    coarse_search_angle_offset: 0.349     # 粗搜索角度偏移 (rad), 约 20 度
+    coarse_angle_resolution: 0.0349       # 粗搜索角度分辨率 (rad), 约 2 度
+    minimum_angle_penalty: 0.9            # 最小角度惩罚
+    minimum_distance_penalty: 0.5         # 最小距离惩罚
+    use_response_expansion: true          # 响应扩展 (提高匹配鲁棒性)

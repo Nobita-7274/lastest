@@ -1,0 +1,307 @@
+<?xml version="1.0"?>
+<!--
+  ============================================================================
+  Guard Robot URDF/Xacro 模型定义
+  ============================================================================
+  适用于: RoboMaster 哨兵机器人 (全向四轮底盘)
+  
+  坐标系层级:
+    base_footprint (地面投影)
+      └─ base_link (底盘中心)
+           ├─ front_left_wheel
+           ├─ front_right_wheel
+           ├─ rear_left_wheel
+           ├─ rear_right_wheel
+           ├─ lidar_mount (雷达支架)
+           │    └─ lidar_link (Livox Mid-360 雷达)
+           └─ imu_link (IMU 传感器)
+  ============================================================================
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="guard_robot">
+
+  <!-- ======================== 尺寸与质量参数 ======================== -->
+
+  <!-- 底盘参数 (圆柱形) -->
+  <xacro:property name="chassis_radius" value="0.22"/>   <!-- 底盘半径 (m) -->
+  <xacro:property name="chassis_height" value="0.12"/>   <!-- 底盘高度 (m) -->
+  <xacro:property name="chassis_mass" value="8.0"/>      <!-- 底盘质量 (kg) -->
+
+  <!-- 轮子参数 -->
+  <xacro:property name="wheel_radius" value="0.06"/>     <!-- 轮子半径 (m) -->
+  <xacro:property name="wheel_width" value="0.035"/>     <!-- 轮子宽度 (m) -->
+  <xacro:property name="wheel_mass" value="0.4"/>        <!-- 单轮质量 (kg) -->
+  <xacro:property name="wheel_separation" value="0.38"/> <!-- 左右轮间距 (m), 轮中心到轮中心 -->
+  <xacro:property name="wheelbase" value="0.30"/>        <!-- 前后轴距 (m) -->
+
+  <!-- Livox Mid-360 激光雷达参数 -->
+  <xacro:property name="lidar_radius" value="0.044"/>    <!-- 雷达外壳半径 (m) -->
+  <xacro:property name="lidar_height" value="0.052"/>    <!-- 雷达外壳高度 (m) -->
+  <xacro:property name="lidar_mass" value="0.265"/>      <!-- 雷达质量 (kg) -->
+
+  <!-- ======================== 惯性矩阵宏定义 ======================== -->
+
+  <!-- 圆柱体惯性矩阵: 参数 m=质量, r=半径, h=高度 -->
+  <xacro:macro name="cylinder_inertia" params="m r h">
+    <inertia ixx="${m*(3*r*r+h*h)/12}" ixy="0" ixz="0"
+             iyy="${m*(3*r*r+h*h)/12}" iyz="0"
+             izz="${m*r*r/2}"/>
+  </xacro:macro>
+
+  <!-- 球体惯性矩阵: 参数 m=质量, r=半径 -->
+  <xacro:macro name="sphere_inertia" params="m r">
+    <inertia ixx="${2*m*r*r/5}" 
+             ixy="0" ixz="0"
+             iyy="${2*m*r*r/5}" iyz="0"
+             izz="${2*m*r*r/5}"/>
+  </xacro:macro>
+
+  <!-- ======================== 底盘部分 ======================== -->
+
+  <!-- base_footprint: 机器人在地面的投影点, 通常用于导航 -->
+  <link name="base_footprint"/>
+
+  <!-- base_footprint → base_link: 从地面抬升到底盘中心 -->
+  <!-- z = 轮子半径 + 底盘高度的一半 -->
+  <joint name="base_footprint_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 ${wheel_radius + chassis_height/2}" rpy="0 0 0"/>
+  </joint>
+
+  <!-- base_link: 底盘主体 (圆柱形, 深灰色) -->
+  <link name="base_link">
+    <visual>
+      <geometry><cylinder radius="${chassis_radius}" length="${chassis_height}"/></geometry>
+      <material name="dark_grey"><color rgba="0.2 0.2 0.2 1.0"/></material>
+    </visual>
+    <collision>
+      <geometry><cylinder radius="${chassis_radius}" length="${chassis_height}"/></geometry>
+    </collision>
+    <inertial>
+      <mass value="${chassis_mass}"/>
+      <xacro:cylinder_inertia m="${chassis_mass}" r="${chassis_radius}" h="${chassis_height}"/>
+    </inertial>
+  </link>
+
+  <!-- ======================== 轮子宏定义与实例化 ======================== -->
+
+  <!--
+    轮子宏: 创建一个完整的轮子 (link + joint)
+    参数:
+      prefix    - 轮子名称前缀 (如 front_left)
+      x_reflect - X方向系数: +1=前轮, -1=后轮
+      y_reflect - Y方向系数: +1=左轮, -1=右轮
+    
+    轮子绕 Y 轴旋转 (continuous joint), 安装在底盘底部
+  -->
+  <xacro:macro name="wheel" params="prefix x_reflect y_reflect">
+    <link name="${prefix}_wheel">
+      <visual>
+        <!-- rpy 中 roll=pi/2: 将默认 Z 轴朝上的圆柱旋转为 Y 轴朝上 (轮轴方向) -->
+        <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+        <geometry><cylinder radius="${wheel_radius}" length="${wheel_width}"/></geometry>
+        <material name="black"><color rgba="0.1 0.1 0.1 1.0"/></material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+        <geometry><cylinder radius="${wheel_radius}" length="${wheel_width}"/></geometry>
+      </collision>
+      <inertial>
+        <mass value="${wheel_mass}"/>
+        <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+        <xacro:cylinder_inertia m="${wheel_mass}" r="${wheel_radius}" h="${wheel_width}"/>
+      </inertial>
+    </link>
+
+    <!-- 轮子关节: continuous 类型, 允许无限旋转 -->
+    <joint name="${prefix}_joint" type="continuous">
+      <parent link="base_link"/>
+      <child link="${prefix}_wheel"/>
+      <!-- 位置: x 由轴距决定, y 由轮距决定, z 在底盘底部 -->
+      <origin xyz="${x_reflect * wheelbase/2} ${y_reflect * wheel_separation/2} ${-chassis_height/2}" rpy="0 0 0"/>
+      <axis xyz="0 1 0"/>  <!-- 绕 Y 轴旋转 -->
+      <dynamics damping="0.1" friction="0.1"/>
+    </joint>
+
+    <!-- Gazebo 仿真材质与摩擦力设置 -->
+    <gazebo reference="${prefix}_wheel">
+      <material>Gazebo/Black</material>
+      <mu1>1.0</mu1>  <!-- 滑动摩擦系数 -->
+      <mu2>1.0</mu2>  <!-- 滚动摩擦系数 -->
+    </gazebo>
+  </xacro:macro>
+
+  <!-- 实例化四个轮子 -->
+  <xacro:wheel prefix="front_left" x_reflect="1" y_reflect="1"/>    <!-- 左前轮 -->
+  <xacro:wheel prefix="front_right" x_reflect="1" y_reflect="-1"/>  <!-- 右前轮 -->
+  <xacro:wheel prefix="rear_left" x_reflect="-1" y_reflect="1"/>    <!-- 左后轮 -->
+  <xacro:wheel prefix="rear_right" x_reflect="-1" y_reflect="-1"/>  <!-- 右后轮 -->
+
+  <!-- ======================== 激光雷达部分 ======================== -->
+
+  <!-- 雷达支架: 连接底盘顶部和雷达的过渡件 (银色小圆柱) -->
+  <link name="lidar_mount">
+    <visual>
+      <geometry><cylinder radius="0.025" length="0.04"/></geometry>
+      <material name="silver"><color rgba="0.7 0.7 0.7 1.0"/></material>
+    </visual>
+    <collision>
+      <geometry><cylinder radius="0.025" length="0.04"/></geometry>
+    </collision>
+    <inertial>
+      <mass value="0.05"/>
+      <xacro:cylinder_inertia m="0.05" r="0.025" h="0.04"/>
+    </inertial>
+  </link>
+
+  <!-- 支架安装在底盘顶面略上方 -->
+  <joint name="lidar_mount_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="lidar_mount"/>
+    <origin xyz="0 0 ${chassis_height/2 + 0.02}" rpy="0 0 0"/>
+  </joint>
+
+  <!-- Livox Mid-360 激光雷达本体 (蓝色圆柱) -->
+  <link name="lidar_link">
+    <visual>
+      <geometry><cylinder radius="${lidar_radius}" length="${lidar_height}"/></geometry>
+      <material name="lidar_blue"><color rgba="0.1 0.1 0.7 1.0"/></material>
+    </visual>
+    <collision>
+      <geometry><cylinder radius="${lidar_radius}" length="${lidar_height}"/></geometry>
+    </collision>
+    <inertial>
+      <mass value="${lidar_mass}"/>
+      <xacro:cylinder_inertia m="${lidar_mass}" r="${lidar_radius}" h="${lidar_height}"/>
+    </inertial>
+  </link>
+
+  <!-- 
+    雷达安装在支架顶部
+    rpy 中 roll=pi: 雷达倒装 (Livox Mid-360 实际安装方式, Z轴朝下)
+  -->
+  <joint name="lidar_joint" type="fixed">
+    <parent link="lidar_mount"/>
+    <child link="lidar_link"/>
+    <origin xyz="0 0 ${0.02 + lidar_height/2}" rpy="3.14159265359 0 0"/>
+  </joint>
+
+  <!-- ======================== IMU 传感器 ======================== -->
+
+  <!-- IMU 传感器 (绿色小方块) -->
+  <link name="imu_link">
+    <visual>
+      <geometry><box size="0.02 0.02 0.01"/></geometry>
+      <material name="green"><color rgba="0.2 0.8 0.2 1.0"/></material>
+    </visual>
+    <collision>
+      <geometry><box size="0.02 0.02 0.01"/></geometry>
+    </collision>
+    <inertial>
+      <mass value="0.01"/>
+      <inertia ixx="0.000001" ixy="0" ixz="0" iyy="0.000001" iyz="0" izz="0.000001"/>
+    </inertial>
+  </link>
+
+  <!-- 
+    IMU 安装在底盘内部顶面附近
+    rpy 中 roll=pi: IMU 倒装, 与雷达保持一致的安装方向
+  -->
+  <joint name="imu_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="imu_link"/>
+    <origin xyz="0 0 ${chassis_height/2 - 0.01}" rpy="3.14159265359 0 0"/>
+  </joint>
+
+  <!-- ======================== Gazebo 仿真插件 ======================== -->
+
+  <!-- 关节状态发布器: 将四个轮子的关节状态发布到 /joint_states -->
+  <gazebo>
+    <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
+      <topic>/joint_states</topic>
+      <joint_name>front_left_joint</joint_name>
+      <joint_name>front_right_joint</joint_name>
+      <joint_name>rear_left_joint</joint_name>
+      <joint_name>rear_right_joint</joint_name>
+    </plugin>
+  </gazebo>
+
+  <!--
+    Livox Mid-360 激光雷达仿真 (Gazebo GPU LiDAR)
+    - 水平: 360度全向扫描, 360个采样点
+    - 垂直: 16线, 覆盖 -7度 到 +52度 (Mid-360 实际 FOV)
+    - 测距: 0.1m ~ 40m
+    - 输出话题: /guard/points (PointCloud2)
+  -->
+  <gazebo reference="lidar_link">
+    <sensor name="mid360_lidar" type="gpu_lidar">
+      <pose>0 0 0 0 0 0</pose>
+      <topic>/guard/points</topic>
+      <update_rate>10</update_rate>         <!-- 扫描频率 10Hz -->
+      <always_on>true</always_on>
+      <visualize>true</visualize>
+      <ray>
+        <scan>
+          <horizontal>
+            <samples>360</samples>          <!-- 水平采样点数 -->
+            <resolution>1</resolution>
+            <min_angle>-3.14159265359</min_angle>   <!-- -180度 -->
+            <max_angle>3.14159265359</max_angle>    <!-- +180度 -->
+          </horizontal>
+          <vertical>
+            <samples>16</samples>           <!-- 垂直线数 -->
+            <resolution>1</resolution>
+            <min_angle>-0.122173</min_angle>  <!-- 约 -7度 -->
+            <max_angle>0.907571</max_angle>   <!-- 约 +52度 -->
+          </vertical>
+        </scan>
+        <range>
+          <min>0.1</min>                    <!-- 最小测距 (m) -->
+          <max>40.0</max>                   <!-- 最大测距 (m) -->
+          <resolution>0.01</resolution>     <!-- 测距分辨率 (m) -->
+        </range>
+        <noise>
+          <type>gaussian</type>             <!-- 高斯噪声模型 -->
+          <mean>0.0</mean>
+          <stddev>0.005</stddev>            <!-- 标准差 5mm -->
+        </noise>
+      </ray>
+      <gz_frame_id>lidar_link</gz_frame_id>
+    </sensor>
+  </gazebo>
+
+  <!--
+    IMU 传感器仿真 (Gazebo IMU)
+    - 更新频率: 200Hz
+    - 输出话题: /guard/imu
+    - 角速度噪声标准差: 0.0001 rad/s
+    - 线加速度噪声标准差: 0.001 m/s^2
+  -->
+  <gazebo reference="imu_link">
+    <sensor name="imu_sensor" type="imu">
+      <topic>/guard/imu</topic>
+      <update_rate>200</update_rate>
+      <always_on>true</always_on>
+      <visualize>false</visualize>
+      <imu>
+        <angular_velocity>
+          <x><noise type="gaussian"><mean>0</mean><stddev>0.0001</stddev></noise></x>
+          <y><noise type="gaussian"><mean>0</mean><stddev>0.0001</stddev></noise></y>
+          <z><noise type="gaussian"><mean>0</mean><stddev>0.0001</stddev></noise></z>
+        </angular_velocity>
+        <linear_acceleration>
+          <x><noise type="gaussian"><mean>0</mean><stddev>0.001</stddev></noise></x>
+          <y><noise type="gaussian"><mean>0</mean><stddev>0.001</stddev></noise></y>
+          <z><noise type="gaussian"><mean>0</mean><stddev>0.001</stddev></noise></z>
+        </linear_acceleration>
+      </imu>
+      <gz_frame_id>imu_link</gz_frame_id>
+    </sensor>
+  </gazebo>
+
+  <!-- 底盘 Gazebo 材质 -->
+  <gazebo reference="base_link">
+    <material>Gazebo/DarkGrey</material>
+  </gazebo>
+
+</robot>
